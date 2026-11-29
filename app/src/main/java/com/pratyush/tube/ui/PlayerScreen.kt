@@ -127,11 +127,14 @@ fun PlayerScreen(
                     YouTubePlayerView(ctx).apply {
                         enableAutomaticInitialization = false
                         lifecycleOwner.lifecycle.addObserver(this)
-
-                        val options = IFramePlayerOptions.Builder()
+                        // v13: Builder needs a Context. It auto-sets origin to
+                        // https://<packageName>, which fixes error 152 (missing HTTP referer).
+                        // Do NOT set origin to youtube.com — YouTube rejects it.
+                        val options = IFramePlayerOptions.Builder(ctx)
                             .controls(1)
                             .rel(0)
                             .ivLoadPolicy(3)
+                            .fullscreen(0)
                             .build()
 
                         val listener = object : AbstractYouTubePlayerListener() {

@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "com.pratyush.tube"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.pratyush.tube"
