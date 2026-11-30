@@ -1,113 +1,45 @@
-package com.pratyush.tube.ui
+package com.pratyush.tube.sync
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import com.pratyush.tube.MainViewModel
-import com.pratyush.tube.UiSettings
-import com.pratyush.tube.sync.VideoItem
-import com.pratyush.tube.sync.pickRandomVideo
-import com.pratyush.tube.sync.rankVideos
-import kotlin.random.Random
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
-sealed interface Screen {
-    data object Home : Screen
-    data class Player(val video: VideoItem) : Screen
-    data object Pin : Screen
-    data object Parent : Screen
+data class WatchStat(val count: Int, val lastWatched: Long)
+
+/** Reads the shared `watch_history` column into a map keyed by video entry id. */
+fun watchStatsOf(state: FamilyState?): Map<String, WatchStat> {
+    if (state == null) return emptyMap()
+    val result = HashMap<String, WatchStat>()
+    for ((key, element) in state.watchHistory) {
+        try {
+            val obj = element.jsonObject
+            val count = obj["c"]?.jsonPrimitive?.intOrNull ?: 0
+            val last = obj["t"]?.jsonPrimitive?.longOrNull ?: 0L
+            result[key] = WatchStat(count, last)
+        } catch (e: Exception) {
+            // ignore malformed entry
+        }
+    }
+    return result
 }
 
-@Composable
-fun PratyushTubeApp(vm: MainViewModel, kiosk: KioskController) {
-    val settings by vm.settings.collectAsState()
-    val videos by vm.videos.collectAsState()
-    val stats by vm.watchStats.collectAsState()
-    val online by vm.online.collectAsState()
-    val checked by vm.checked.collectAsState()
-    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
-    var lastRandomId by remember { mutableStateOf("") }
+/**
+ * Feed order: never-watched videos first, then watched ones. Inside each group the order is
+ * random, but stays the same for a given [seed] (so the list does not jump around while the
+ * child is looking at it). A new seed gives a new random order.
+ */
+fun rankVideos(videos: List<VideoItem>, stats: Map<String, WatchStat>, seed: Long): List<VideoItem> =
+    videos.sortedWith(
+        compareBy<VideoItem> { if ((stats[it.id]?.count ?: 0) == 0) 0 else 1 }
+            .thenBy { java.util.Random(seed xor it.id.hashCode().toLong()).nextInt() }
+    )
 
-    val s = settings
-    val remaining = s?.remaining ?: 0
-
-    // Kid can't back out of the app; parents leave Pin/Parent screens back to Home.
-    BackHandler(enabled = screen is Screen.Home) { }
-    BackHandler(enabled = screen is Screen.Pin || screen is Screen.Parent) { screen = Screen.Home }
-
-    // Leave the player immediately if the connection drops, or if another phone used the last video.
-    LaunchedEffect(online, remaining) {
-        if (screen is Screen.Player && (!online || remaining <= 0)) {
-            screen = Screen.Home
-        }
-    }
-
-    val enabledVideos = videos.filter { it.enabled }
-    // New random order every time the child comes back to the feed; stable while it stays open.
-    val feedSeed = remember(screen) { Random.nextLong() }
-    val rankedVideos = rankVideos(enabledVideos, stats, feedSeed)
-
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (!checked) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-        } else {
-            when (val current = screen) {
-                is Screen.Pin -> PinScreen(
-                    correctPin = s?.pin ?: "1234",
-                    onSuccess = { screen = Screen.Parent },
-                    onCancel = { screen = Screen.Home }
-                )
-
-                is Screen.Parent -> ParentScreen(
-                    vm = vm,
-                    settings = s ?: UiSettings.EMPTY,
-                    videos = videos,
-                    kiosk = kiosk,
-                    onClose = { screen = Screen.Home }
-                )
-
-                is Screen.Home, is Screen.Player -> {
-                    if (!online || s == null || s.remaining <= 0) {
-                        // Offline, Supabase unreachable, or daily limit reached.
-                        NoInternetScreen(onParentRequest = { screen = Screen.Pin })
-                    } else if (current is Screen.Player) {
-                        PlayerScreen(
-                            video = current.video,
-                            remaining = s.remaining,
-                            randomMode = s.random,
-                            onFinished = { counted ->
-                                if (counted) vm.markWatched(current.video.id) { screen = Screen.Home } else screen = Screen.Home
-                            },
-                            onParentRequest = { screen = Screen.Pin }
-                        )
-                    } else if (s.random && enabledVideos.isNotEmpty()) {
-                        LaunchedEffect(Unit) {
-                            val pick = pickRandomVideo(enabledVideos, stats, lastRandomId)
-                            lastRandomId = pick.id
-                            screen = Screen.Player(pick)
-                        }
-                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-                    } else {
-                        HomeScreen(
-                            videos = rankedVideos,
-                            stats = stats,
-                            remaining = s.remaining,
-                            onPlay = { screen = Screen.Player(it) },
-                            onSecretParentTap = { screen = Screen.Pin }
-                        )
-                    }
-                }
-            }
-        }
-    }
+/** Random pick that prefers unwatched videos, then the least-watched ones. */
+fun pickRandomVideo(videos: List<VideoItem>, stats: Map<String, WatchStat>, excludeId: String): VideoItem {
+    val pool = videos.filter { it.id != excludeId }.ifEmpty { videos }
+    val unwatched = pool.filter { (stats[it.id]?.count ?: 0) == 0 }
+    if (unwatched.isNotEmpty()) return unwatched.random()
+    val fewest = pool.minOf { stats[it.id]?.count ?: 0 }
+    return pool.filter { (stats[it.id]?.count ?: 0) == fewest }.random()
 }

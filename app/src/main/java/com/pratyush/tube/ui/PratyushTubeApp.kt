@@ -19,6 +19,7 @@ import com.pratyush.tube.UiSettings
 import com.pratyush.tube.sync.VideoItem
 import com.pratyush.tube.sync.pickRandomVideo
 import com.pratyush.tube.sync.rankVideos
+import kotlin.random.Random
 
 sealed interface Screen {
     data object Home : Screen
@@ -52,7 +53,9 @@ fun PratyushTubeApp(vm: MainViewModel, kiosk: KioskController) {
     }
 
     val enabledVideos = videos.filter { it.enabled }
-    val rankedVideos = rankVideos(enabledVideos, stats)
+    // New random order every time the child comes back to the feed; stable while it stays open.
+    val feedSeed = remember(screen) { Random.nextLong() }
+    val rankedVideos = rankVideos(enabledVideos, stats, feedSeed)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (!checked) {
