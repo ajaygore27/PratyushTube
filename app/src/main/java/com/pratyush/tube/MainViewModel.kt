@@ -9,6 +9,8 @@ import com.pratyush.tube.sync.VideoItem
 import com.pratyush.tube.sync.WatchStat
 import com.pratyush.tube.sync.watchStatsOf
 import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -103,29 +105,74 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    /** Returns an error message, or null when the video is being added. */
-    fun addVideo(input: String, startText: String, endText: String): String? {
-        val id = VideoUtils.extractVideoId(input)
-            ?: return "Could not find a valid YouTube link or 11-character video ID."
-        val start = if (startText.isBlank()) 0
-        else VideoUtils.parseTime(startText) ?: return "Start time must look like 10:00 (MM:SS)."
-        val end = if (endText.isBlank()) 0
-        else VideoUtils.parseTime(endText) ?: return "End time must look like 25:00 (MM:SS)."
-        if (end != 0 && end <= start) return "End time must be after the start time."
+    /**
+     * Adds one or many videos from pasted text (links or IDs separated by new lines, spaces or commas).
+     * Start/End times are used only when exactly one video is pasted.
+     * Returns an error message, or null when the videos are being added.
+     */
+    fun addVideos(input: String, startText: String, endText: String): String? {
+        val tokens = input.split(Regex("[\\s,;]+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return "Paste at least one YouTube link or video ID."
+
+        val ids = LinkedHashSet<String>()
+        var invalid = 0
+        for (token in tokens) {
+            val id = VideoUtils.extractVideoId(token)
+            if (id == null) invalid++ else ids.add(id)
+        }
+        if (ids.isEmpty()) return "Could not find a valid YouTube link or 11-character video ID."
+        if (ids.size > 30) return "Please add at most 30 links at a time."
+
+        val single = ids.size == 1
+        var start = 0
+        var end = 0
+        if (single) {
+            start = if (startText.isBlank()) 0
+            else VideoUtils.parseTime(startText) ?: return "Start time must look like 10:00 (MM:SS)."
+            end = if (endText.isBlank()) 0
+            else VideoUtils.parseTime(endText) ?: return "End time must look like 25:00 (MM:SS)."
+            if (end != 0 && end <= start) return "End time must be after the start time."
+        }
+
         viewModelScope.launch {
-            notice.value = "Fetching video title\u2026"
-            val fetched = VideoUtils.fetchTitle(id)
-            val item = VideoItem(
-                id = UUID.randomUUID().toString(),
-                videoId = id,
-                title = fetched ?: "YouTube video $id",
-                startSeconds = start,
-                endSeconds = end,
-                enabled = true
-            )
-            val saved = repo.updateSettings(videos = videos.value + item)
-            notice.value = if (saved) "Added: ${item.title}"
-            else "Could not save. Check internet and Supabase setup."
+            notice.value = "Fetching ${ids.size} video title(s)\u2026"
+            val titles = ids.map { id -> async { id to VideoUtils.fetchTitle(id) } }.awaitAll()
+
+            val existingIds = videos.value.map { it.videoId }.toSet()
+            val newItems = ArrayList<VideoItem>()
+            var duplicates = 0
+            for ((id, fetched) in titles) {
+                // A single pasted link may be added again (e.g. a different clip of the same video).
+                if (!single && id in existingIds) {
+                    duplicates++
+                    continue
+                }
+                newItems.add(
+                    VideoItem(
+                        id = UUID.randomUUID().toString(),
+                        videoId = id,
+                        title = fetched ?: "YouTube video $id",
+                        startSeconds = start,
+                        endSeconds = end,
+                        enabled = true
+                    )
+                )
+            }
+            if (newItems.isEmpty()) {
+                notice.value = "Nothing new to add ($duplicates already in the list)."
+                return@launch
+            }
+            val saved = repo.updateSettings(videos = videos.value + newItems)
+            if (saved) {
+                val parts = mutableListOf(
+                    if (newItems.size == 1) "Added: ${newItems[0].title}" else "Added ${newItems.size} videos"
+                )
+                if (duplicates > 0) parts.add("$duplicates already in list")
+                if (invalid > 0) parts.add("$invalid not recognised")
+                notice.value = parts.joinToString(" \u2022 ")
+            } else {
+                notice.value = "Could not save. Check internet and Supabase setup."
+            }
         }
         return null
     }

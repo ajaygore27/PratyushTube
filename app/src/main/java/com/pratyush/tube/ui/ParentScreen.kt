@@ -231,16 +231,18 @@ fun ParentScreen(
             }
 
             item {
-                SectionCard("Add a video") {
+                SectionCard("Add videos") {
                     OutlinedTextField(
                         value = url,
                         onValueChange = { url = it },
-                        label = { Text("YouTube link or video ID") },
-                        singleLine = true,
+                        label = { Text("YouTube links or IDs (one per line)") },
+                        singleLine = false,
+                        minLines = 3,
+                        maxLines = 8,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        "The title is taken from the YouTube video automatically.",
+                        "Paste one or many links. Titles are taken from YouTube automatically. Start/End apply only when you paste a single link.",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -262,14 +264,14 @@ fun ParentScreen(
                     }
                     formError?.let { Text(it, color = YouTubeRed, fontSize = 14.sp) }
                     Button(onClick = {
-                        val error = vm.addVideo(url, start, end)
+                        val error = vm.addVideos(url, start, end)
                         formError = error
                         if (error == null) {
                             url = ""
                             start = ""
                             end = ""
                         }
-                    }) { Text("Add video") }
+                    }) { Text("Add video(s)") }
                 }
             }
 
