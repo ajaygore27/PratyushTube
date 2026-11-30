@@ -43,21 +43,3 @@ fun pickRandomVideo(videos: List<VideoItem>, stats: Map<String, WatchStat>, excl
     val fewest = pool.minOf { stats[it.id]?.count ?: 0 }
     return pool.filter { (stats[it.id]?.count ?: 0) == fewest }.random()
 }
- * Feed order: never-watched videos first, then watched ones. Inside each group the order is
- * random, but stays the same for a given [seed] (so the list does not jump around while the
- * child is looking at it). A new seed gives a new random order.
- */
-fun rankVideos(videos: List<VideoItem>, stats: Map<String, WatchStat>, seed: Long): List<VideoItem> =
-    videos.sortedWith(
-        compareBy<VideoItem> { if ((stats[it.id]?.count ?: 0) == 0) 0 else 1 }
-            .thenBy { java.util.Random(seed xor it.id.hashCode().toLong()).nextInt() }
-    )
-
-/** Random pick that prefers unwatched videos, then the least-watched ones. */
-fun pickRandomVideo(videos: List<VideoItem>, stats: Map<String, WatchStat>, excludeId: String): VideoItem {
-    val pool = videos.filter { it.id != excludeId }.ifEmpty { videos }
-    val unwatched = pool.filter { (stats[it.id]?.count ?: 0) == 0 }
-    if (unwatched.isNotEmpty()) return unwatched.random()
-    val fewest = pool.minOf { stats[it.id]?.count ?: 0 }
-    return pool.filter { (stats[it.id]?.count ?: 0) == fewest }.random()
-}
