@@ -1,8 +1,17 @@
 package com.pratyush.tube
 
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 object VideoUtils {
     private val ID_ONLY = Regex("^[A-Za-z0-9_-]{11}$")
@@ -35,6 +44,28 @@ object VideoUtils {
         val s = totalSeconds % 60
         return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
         else String.format(Locale.US, "%02d:%02d", m, s)
+    }
+
+    /** Real video title from YouTube's public oEmbed endpoint. Null if unavailable. */
+    suspend fun fetchTitle(videoId: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val target = URLEncoder.encode("https://www.youtube.com/watch?v=$videoId", "UTF-8")
+            val connection = URL("https://www.youtube.com/oembed?format=json&url=$target")
+                .openConnection() as HttpURLConnection
+            connection.connectTimeout = 6000
+            connection.readTimeout = 6000
+            connection.requestMethod = "GET"
+            try {
+                if (connection.responseCode != 200) return@withContext null
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                Json.parseToJsonElement(body).jsonObject["title"]?.jsonPrimitive?.contentOrNull
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+            } finally {
+                connection.disconnect()
+            }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun thumbnailUrl(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"

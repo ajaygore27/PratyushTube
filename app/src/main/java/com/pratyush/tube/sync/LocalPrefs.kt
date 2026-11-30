@@ -35,10 +35,10 @@ class LocalPrefs(context: Context) {
         }
 
     /** Videos that finished while Supabase was unreachable; sent once we are back online. */
-    var pendingCount: Int
-        get() = sp.getInt(KEY_PENDING, 0)
+    var pendingIds: String
+        get() = sp.getString(KEY_PENDING, "") ?: ""
         set(value) {
-            sp.edit().putInt(KEY_PENDING, value).apply()
+            sp.edit().putString(KEY_PENDING, value).apply()
         }
 
     var pendingDay: String
@@ -52,7 +52,7 @@ class LocalPrefs(context: Context) {
         const val KEY_ANON = "supabase_anon_key"
         const val KEY_FAMILY = "family_id"
         const val KEY_CACHE = "cached_state"
-        const val KEY_PENDING = "pending_count"
+        const val KEY_PENDING = "pending_ids"
         const val KEY_PENDING_DAY = "pending_day"
     }
 }

@@ -59,6 +59,7 @@ import com.pratyush.tube.MainViewModel
 import com.pratyush.tube.UiSettings
 import com.pratyush.tube.VideoUtils
 import com.pratyush.tube.sync.VideoItem
+import com.pratyush.tube.sync.WatchStat
 
 interface KioskController {
     fun lock()
@@ -78,13 +79,13 @@ fun ParentScreen(
     val online by vm.online.collectAsState()
     val lastError by vm.lastError.collectAsState()
     val notice by vm.notice.collectAsState()
+    val stats by vm.watchStats.collectAsState()
 
     var syncUrl by rememberSaveable { mutableStateOf(vm.syncUrl()) }
     var syncKey by rememberSaveable { mutableStateOf(vm.syncKey()) }
     var syncFamily by rememberSaveable { mutableStateOf(vm.syncFamilyId()) }
 
     var url by rememberSaveable { mutableStateOf("") }
-    var title by rememberSaveable { mutableStateOf("") }
     var start by rememberSaveable { mutableStateOf("") }
     var end by rememberSaveable { mutableStateOf("") }
     var formError by remember { mutableStateOf<String?>(null) }
@@ -238,12 +239,10 @@ fun ParentScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text("Title shown to Pratyush") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    Text(
+                        "The title is taken from the YouTube video automatically.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -263,11 +262,10 @@ fun ParentScreen(
                     }
                     formError?.let { Text(it, color = YouTubeRed, fontSize = 14.sp) }
                     Button(onClick = {
-                        val error = vm.addVideo(url, title, start, end)
+                        val error = vm.addVideo(url, start, end)
                         formError = error
                         if (error == null) {
                             url = ""
-                            title = ""
                             start = ""
                             end = ""
                         }
@@ -286,6 +284,7 @@ fun ParentScreen(
             items(videos, key = { it.id }) { video ->
                 VideoRow(
                     video = video,
+                    stat = stats[video.id],
                     onToggle = { vm.setVideoEnabled(video, it) },
                     onDelete = { vm.deleteVideo(video) }
                 )
@@ -337,7 +336,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun VideoRow(video: VideoItem, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+private fun VideoRow(video: VideoItem, stat: WatchStat?, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
@@ -358,7 +357,8 @@ private fun VideoRow(video: VideoItem, onToggle: (Boolean) -> Unit, onDelete: ()
             val range = if (video.startSeconds == 0 && video.endSeconds == 0) "Full video"
             else "${VideoUtils.formatTime(video.startSeconds)} \u2192 " +
                 if (video.endSeconds == 0) "end" else VideoUtils.formatTime(video.endSeconds)
-            Text(range, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val watched = if (stat == null || stat.count == 0) "Not watched yet" else "Watched ${stat.count}\u00D7"
+            Text("$range  \u2022  $watched", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = video.enabled, onCheckedChange = onToggle)
         IconButton(onClick = onDelete) {

@@ -94,7 +94,7 @@ fun KidTopBar(
             }
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "PratyushTube",
+                text = "YouTubeLite",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,

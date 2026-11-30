@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.pratyush.tube.sync.FamilyState
 import com.pratyush.tube.sync.SyncRepository
 import com.pratyush.tube.sync.VideoItem
+import com.pratyush.tube.sync.WatchStat
+import com.pratyush.tube.sync.watchStatsOf
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,6 +48,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val videos: StateFlow<List<VideoItem>> =
         repo.state.map { repo.videosOf(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** How often / when each approved video was watched (shared by all phones). */
+    val watchStats: StateFlow<Map<String, WatchStat>> =
+        repo.state.map { watchStatsOf(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     /** False when offline OR Supabase is unreachable -> fake "No Internet" screen. */
     val online: StateFlow<Boolean> = repo.online
     val checked: StateFlow<Boolean> = repo.checked
@@ -63,9 +69,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Counts one finished video on the server, then calls [onDone]. */
-    fun markWatched(onDone: () -> Unit) {
+    fun markWatched(entryId: String, onDone: () -> Unit) {
         viewModelScope.launch {
-            repo.recordWatched()
+            repo.recordWatched(entryId)
             onDone()
         }
     }
@@ -98,7 +104,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Returns an error message, or null when the video is being added. */
-    fun addVideo(input: String, title: String, startText: String, endText: String): String? {
+    fun addVideo(input: String, startText: String, endText: String): String? {
         val id = VideoUtils.extractVideoId(input)
             ?: return "Could not find a valid YouTube link or 11-character video ID."
         val start = if (startText.isBlank()) 0
@@ -106,15 +112,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val end = if (endText.isBlank()) 0
         else VideoUtils.parseTime(endText) ?: return "End time must look like 25:00 (MM:SS)."
         if (end != 0 && end <= start) return "End time must be after the start time."
-        val item = VideoItem(
-            id = UUID.randomUUID().toString(),
-            videoId = id,
-            title = title.trim().ifEmpty { "Untitled video" },
-            startSeconds = start,
-            endSeconds = end,
-            enabled = true
-        )
-        write("Video added.") { repo.updateSettings(videos = videos.value + item) }
+        viewModelScope.launch {
+            notice.value = "Fetching video title\u2026"
+            val fetched = VideoUtils.fetchTitle(id)
+            val item = VideoItem(
+                id = UUID.randomUUID().toString(),
+                videoId = id,
+                title = fetched ?: "YouTube video $id",
+                startSeconds = start,
+                endSeconds = end,
+                enabled = true
+            )
+            val saved = repo.updateSettings(videos = videos.value + item)
+            notice.value = if (saved) "Added: ${item.title}"
+            else "Could not save. Check internet and Supabase setup."
+        }
         return null
     }
 

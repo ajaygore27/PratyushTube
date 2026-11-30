@@ -194,10 +194,14 @@ class SyncRepository(context: Context, private val scope: CoroutineScope) {
     }
 
     /** Counts one finished video atomically. Returns false if it could not be sent. */
-    suspend fun recordWatched(): Boolean {
-        val result = callRpc("fs_increment", params(), affectsConnectivity = true)
+    suspend fun recordWatched(entryId: String): Boolean {
+        val result = callRpc(
+            "fs_increment",
+            params { put("p_entry_id", entryId) },
+            affectsConnectivity = true
+        )
         if (result == null) {
-            addPending()
+            addPending(entryId)
             return false
         }
         return true
@@ -304,25 +308,31 @@ class SyncRepository(context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private fun addPending() {
+    private fun addPending(entryId: String) {
         val today = VideoUtils.todayKey()
         if (prefs.pendingDay != today) {
             prefs.pendingDay = today
-            prefs.pendingCount = 0
+            prefs.pendingIds = ""
         }
-        prefs.pendingCount = prefs.pendingCount + 1
+        prefs.pendingIds = if (prefs.pendingIds.isEmpty()) entryId else prefs.pendingIds + "," + entryId
     }
 
     private suspend fun flushPending() {
         flushMutex.withLock {
-            if (prefs.pendingCount <= 0) return
+            if (prefs.pendingIds.isEmpty()) return
             if (prefs.pendingDay != VideoUtils.todayKey()) {
-                prefs.pendingCount = 0
+                prefs.pendingIds = ""
                 return
             }
-            while (prefs.pendingCount > 0) {
-                callRpc("fs_increment", params(), affectsConnectivity = false) ?: return
-                prefs.pendingCount = prefs.pendingCount - 1
+            while (prefs.pendingIds.isNotEmpty()) {
+                val ids = prefs.pendingIds.split(",")
+                val first = ids.first()
+                callRpc(
+                    "fs_increment",
+                    params { put("p_entry_id", first) },
+                    affectsConnectivity = false
+                ) ?: return
+                prefs.pendingIds = ids.drop(1).joinToString(",")
             }
         }
     }

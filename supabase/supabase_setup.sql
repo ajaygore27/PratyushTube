@@ -23,6 +23,10 @@ create table if not exists public.family_state (
   videos_json   text    not null default '[]'
 );
 
+-- Watch history (added in v2; safe on existing installs): entryId -> {"c": count, "t": last watched epoch}
+alter table public.family_state
+  add column if not exists watch_history jsonb not null default '{}'::jsonb;
+
 -- 2) Row Level Security: phones may READ (needed for Realtime), never write directly.
 alter table public.family_state enable row level security;
 
@@ -67,8 +71,11 @@ begin
 end;
 $$;
 
--- +1 watched video. ONE atomic UPDATE, so 4 phones finishing at once never lose a count.
-create or replace function public.fs_increment(p_family_id text)
+-- +1 watched video and remember WHICH video. ONE atomic UPDATE, so 4 phones finishing
+-- at once never lose a count. (The old one-argument version is removed first.)
+drop function if exists public.fs_increment(text);
+
+create or replace function public.fs_increment(p_family_id text, p_entry_id text default null)
 returns public.family_state
 language plpgsql
 security definer
@@ -81,7 +88,18 @@ begin
   perform public.fs_get_or_create(p_family_id);
   update public.family_state
      set watched_count = case when "date" = t then watched_count + 1 else 1 end,
-         "date" = t
+         "date" = t,
+         watch_history = case
+           when p_entry_id is null or length(p_entry_id) > 64 then watch_history
+           else jsonb_set(
+                  watch_history,
+                  array[p_entry_id],
+                  jsonb_build_object(
+                    'c', coalesce((watch_history -> p_entry_id ->> 'c')::int, 0) + 1,
+                    't', extract(epoch from now())::bigint
+                  ),
+                  true)
+         end
    where family_id = p_family_id
   returning * into r;
   return r;
@@ -159,14 +177,14 @@ $$;
 
 -- 4) Permissions for the phones (anon key) ------------------------------
 revoke all on function public.fs_get_or_create(text) from public;
-revoke all on function public.fs_increment(text) from public;
+revoke all on function public.fs_increment(text, text) from public;
 revoke all on function public.fs_add_bonus(text) from public;
 revoke all on function public.fs_reset_count(text) from public;
 revoke all on function public.fs_update_settings(text, integer, text, boolean, text) from public;
 
 grant execute on function public.fs_today() to anon, authenticated;
 grant execute on function public.fs_get_or_create(text) to anon, authenticated;
-grant execute on function public.fs_increment(text) to anon, authenticated;
+grant execute on function public.fs_increment(text, text) to anon, authenticated;
 grant execute on function public.fs_add_bonus(text) to anon, authenticated;
 grant execute on function public.fs_reset_count(text) to anon, authenticated;
 grant execute on function public.fs_update_settings(text, integer, text, boolean, text) to anon, authenticated;
@@ -185,6 +203,9 @@ begin
     alter publication supabase_realtime add table public.family_state;
   end if;
 end $$;
+
+-- Make the API pick up the new column/function immediately
+notify pgrst, 'reload schema';
 
 -- 6) Create your family row (change the id if you like; it must match the app) --
 select public.fs_get_or_create('PRATYUSH_HOME');

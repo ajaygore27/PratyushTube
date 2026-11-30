@@ -7,12 +7,13 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="PratyushTube"
+        android:label="YouTubeLite"
         android:theme="@style/Theme.PratyushTube"
         android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"

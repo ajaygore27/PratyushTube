@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import com.pratyush.tube.MainViewModel
 import com.pratyush.tube.UiSettings
 import com.pratyush.tube.sync.VideoItem
+import com.pratyush.tube.sync.pickRandomVideo
+import com.pratyush.tube.sync.rankVideos
 
 sealed interface Screen {
     data object Home : Screen
@@ -29,6 +31,7 @@ sealed interface Screen {
 fun PratyushTubeApp(vm: MainViewModel, kiosk: KioskController) {
     val settings by vm.settings.collectAsState()
     val videos by vm.videos.collectAsState()
+    val stats by vm.watchStats.collectAsState()
     val online by vm.online.collectAsState()
     val checked by vm.checked.collectAsState()
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
@@ -49,6 +52,7 @@ fun PratyushTubeApp(vm: MainViewModel, kiosk: KioskController) {
     }
 
     val enabledVideos = videos.filter { it.enabled }
+    val rankedVideos = rankVideos(enabledVideos, stats)
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (!checked) {
@@ -79,21 +83,21 @@ fun PratyushTubeApp(vm: MainViewModel, kiosk: KioskController) {
                             remaining = s.remaining,
                             randomMode = s.random,
                             onFinished = { counted ->
-                                if (counted) vm.markWatched { screen = Screen.Home } else screen = Screen.Home
+                                if (counted) vm.markWatched(current.video.id) { screen = Screen.Home } else screen = Screen.Home
                             },
                             onParentRequest = { screen = Screen.Pin }
                         )
                     } else if (s.random && enabledVideos.isNotEmpty()) {
                         LaunchedEffect(Unit) {
-                            val pool = enabledVideos.filter { it.id != lastRandomId }.ifEmpty { enabledVideos }
-                            val pick = pool.random()
+                            val pick = pickRandomVideo(enabledVideos, stats, lastRandomId)
                             lastRandomId = pick.id
                             screen = Screen.Player(pick)
                         }
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
                     } else {
                         HomeScreen(
-                            videos = enabledVideos,
+                            videos = rankedVideos,
+                            stats = stats,
                             remaining = s.remaining,
                             onPlay = { screen = Screen.Player(it) },
                             onSecretParentTap = { screen = Screen.Pin }

@@ -2,6 +2,7 @@ package com.pratyush.tube.sync
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /** One row of the shared `family_state` table. */
 @Serializable
@@ -12,7 +13,9 @@ data class FamilyState(
     @SerialName("daily_limit") val dailyLimit: Int = 2,
     @SerialName("pin") val pin: String = "1234",
     @SerialName("random_mode") val randomMode: Boolean = false,
-    @SerialName("videos_json") val videosJson: String = "[]"
+    @SerialName("videos_json") val videosJson: String = "[]",
+    /** entryId -> {"c": times watched, "t": last watched (epoch seconds)} */
+    @SerialName("watch_history") val watchHistory: JsonObject = JsonObject(emptyMap())
 )
 
 /**

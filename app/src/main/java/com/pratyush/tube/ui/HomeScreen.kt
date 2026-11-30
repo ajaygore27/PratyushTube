@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.Icon
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -35,10 +37,13 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.pratyush.tube.VideoUtils
 import com.pratyush.tube.sync.VideoItem
+import com.pratyush.tube.sync.WatchStat
 
+/** [videos] must already be ranked (unwatched first). Unwatched ones get a red NEW tag. */
 @Composable
 fun HomeScreen(
     videos: List<VideoItem>,
+    stats: Map<String, WatchStat>,
     remaining: Int,
     onPlay: (VideoItem) -> Unit,
     onSecretParentTap: () -> Unit
@@ -61,7 +66,11 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
                 items(videos, key = { it.id }) { video ->
-                    VideoCard(video = video, onClick = { onPlay(video) })
+                    VideoCard(
+                        video = video,
+                        isNew = (stats[video.id]?.count ?: 0) == 0,
+                        onClick = { onPlay(video) }
+                    )
                 }
             }
         }
@@ -69,7 +78,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun VideoCard(video: VideoItem, onClick: () -> Unit) {
+private fun VideoCard(video: VideoItem, isNew: Boolean, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Box(
             modifier = Modifier
@@ -90,6 +99,18 @@ private fun VideoCard(video: VideoItem, onClick: () -> Unit) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+            if (isNew) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(YouTubeRed)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("NEW", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                }
+            }
         }
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -107,7 +128,7 @@ private fun VideoCard(video: VideoItem, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "PratyushTube",
+                    text = "YouTubeLite",
                     fontSize = 14.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
